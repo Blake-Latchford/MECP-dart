@@ -33,14 +33,14 @@ message?.gps; // (lat: 48.652, lon: 20.1305)
 message?.freetextTail; // need help
 
 const reply = Message(severity: 3, codes: ['R03'], duration: Duration(minutes: 45));
-reply.encode(200); // MECP/3/R03 45min
+reply.encode(); // MECP/3/R03 45min
 ```
 
-`tryParse` returns null for text that is not an MECP message. `encode` returns null when the message would exceed the buffer size or 200 bytes, or when a field can't be encoded. See [example/mecp_example.dart](example/mecp_example.dart).
+`tryParse` returns null for text that is not an MECP message. `encode` writes the §6.6 canonical form: codes in ascending order, then the conventions, with GPS rounded to 6 fractional digits. It returns null when the message would exceed the buffer size (200 bytes by default, and never more) or contain a U+FEFF, or when a field can't be encoded. See [example/mecp_example.dart](example/mecp_example.dart).
 
 ## Conformance
 
-`dart test` runs the MECP v1.6.0 freetext conformance suite, vendored in `test/data/upstream/freetext/`.
+`dart test` runs the MECP v1.6.0 freetext conformance suite, vendored in `test/data/upstream/freetext/`: decoding, and encoding to each case's canonical form.
 
 ## License
 

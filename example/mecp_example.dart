@@ -18,5 +18,5 @@ void main() {
     freetextTail: 'at hut',
   );
   // Null when the message can't be encoded or doesn't fit the buffer.
-  print(outgoing.encode(200));
+  print(outgoing.encode());
 }

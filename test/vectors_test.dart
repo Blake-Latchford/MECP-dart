@@ -31,6 +31,37 @@ Map<String, Object?> conventionsJson(mecp.Message message) => {
       'duration': message.duration?.inMinutes,
     };
 
+/// The message an encoder is given for a case: its `message` and `expect`.
+mecp.Message encoderInput(Map<String, dynamic> rest, Map<String, dynamic> expected) {
+  final gps = expected['gps'] as Map<String, dynamic>?;
+  final timestamp = (expected['timestamp'] as String?)?.split(':').map(int.parse).toList();
+  final freetext = rest['freetext'] as String;
+  return mecp.Message(
+    severity: rest['severity'] as int,
+    codes: (rest['codes'] as List).cast<String>(),
+    appDesignator: expected['appDesignator'] as String?,
+    gps: gps == null
+        ? null
+        : (lat: (gps['lat'] as num).toDouble(), lon: (gps['lon'] as num).toDouble()),
+    timestamp: timestamp == null ? null : (hour: timestamp[0], minute: timestamp[1]),
+    language: expected['language'] as String?,
+    callsign: expected['callsign'] as String?,
+    reference: expected['reference'] as String?,
+    pax: expected['pax'] as int?,
+    duration: expected['duration'] == null ? null : Duration(minutes: expected['duration'] as int),
+    freetextTail: freetext.isEmpty ? null : freetext,
+  );
+}
+
+/// §6.1 Encoders: an encoder refuses more than 200 bytes or a byte-order mark.
+bool isTransmittable(String message) =>
+    utf8.encode(message).length <= 200 && !message.contains('\uFEFF');
+
+// The JSON number 48.856612499999999999 and 48.8566125 are the same double, but
+// §6.6 rounds coordinates as written, so a double can't carry this case's input.
+const coordinateBeyondDoublePrecision =
+    'GPS: round from the capture digit string, not the IEEE double';
+
 String? tailOf(String message) => mecp.Message.tryParse(message)!.freetextTail;
 
 void main() {
@@ -49,6 +80,14 @@ void main() {
         expect([message.severity, message.codes, message.freetextTail ?? ''],
             [rest['severity'], rest['codes'], rest['freetext']]);
       });
+      if (upstreamTest['canonical'] case final String canonical) {
+        test('encode: ${upstreamTest['title']}',
+            skip: upstreamTest['title'] == coordinateBeyondDoublePrecision, () {
+          final encoded =
+              encoderInput(upstreamTest['message'], upstreamTest['expect']).encode(1 << 20);
+          expect(encoded, isTransmittable(canonical) ? canonical : isNull);
+        });
+      }
     }
   });
 

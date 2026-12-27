@@ -106,18 +106,27 @@ class Message {
   bool get isBeaconAck => codes.contains('B02');
   bool get isBeaconCancel => codes.contains('B03');
 
-  /// The message as sent: the conventions in MECP v1.6.0 §6.1 rule 5 order,
-  /// then [freetextTail].
+  /// The message in MECP v1.6.0 §6.6 canonical form: the codes in ascending
+  /// order, the conventions in §6.1 rule 5 order with each GPS coordinate
+  /// rounded to 6 fractional digits, then [freetextTail].
   ///
   /// Null when it would take more than [bufferSize] UTF-8 bytes (never more
-  /// than 200, the default), or when a field can't be encoded: a value outside
-  /// its encoding pattern, or one that wouldn't decode back to this message.
+  /// than 200, the default), when it would contain a U+FEFF (§6.1 Encoders), or
+  /// when a field can't be encoded: a value outside its encoding pattern, or
+  /// one that wouldn't decode back to this message.
   String? encode([int bufferSize = _maxBytes]) {
     if (duration != null && duration!.inMicroseconds % Duration.microsecondsPerMinute != 0)
       return null;
+    final sortedCodes = [...codes]..sort();
+    ({String lat, String lon})? gpsText;
+    if (gps case final value?) {
+      final lat = _canonicalCoordinate(value.lat), lon = _canonicalCoordinate(value.lon);
+      if (lat == null || lon == null) return null;
+      gpsText = (lat: lat, lon: lon);
+    }
     final conventions = <({String token, RegExp pattern})>[
       if (appDesignator case final value?) (token: value, pattern: _appDesignatorEncode),
-      if (gps case final value?) (token: '${value.lat},${value.lon}', pattern: _gpsEncode),
+      if (gpsText case final value?) (token: '${value.lat},${value.lon}', pattern: _gpsEncode),
       if (timestamp case final value?)
         (token: '@${_twoDigits(value.hour)}${_twoDigits(value.minute)}', pattern: _timestampEncode),
       if (language case final value?) (token: '@$value', pattern: _languageEncode),
@@ -134,10 +143,25 @@ class Message {
       for (final convention in conventions) convention.token,
       if (freetextTail case final tail?) tail,
     ].join(' ');
-    final message = '$_prefix$severity/${codes.join(' ')}${freetext.isEmpty ? '' : ' $freetext'}';
+    final message =
+        '$_prefix$severity/${sortedCodes.join(' ')}${freetext.isEmpty ? '' : ' $freetext'}';
     if (message.runes.any(_isForbidden)) return null;
     if (utf8.encode(message).length > min(bufferSize, _maxBytes)) return null;
-    return tryParse(message) == this ? message : null;
+    final canonical = Message(
+      severity: severity,
+      codes: sortedCodes,
+      appDesignator: appDesignator,
+      gps:
+          gpsText == null ? null : (lat: double.parse(gpsText.lat), lon: double.parse(gpsText.lon)),
+      timestamp: timestamp,
+      language: language,
+      callsign: callsign,
+      reference: reference,
+      pax: pax,
+      duration: duration,
+      freetextTail: freetextTail,
+    );
+    return tryParse(message) == canonical ? message : null;
   }
 
   @override
@@ -309,6 +333,36 @@ String _durationToken(int minutes) {
   if (minutes < 60) return '${minutes}min';
   final remainder = minutes % 60;
   return remainder == 0 ? '${minutes ~/ 60}h' : '${minutes ~/ 60}h${remainder}min';
+}
+
+const int _gpsFractionDigits = 6;
+const double _gpsMaxMagnitude = 180;
+final _trailingZeros = RegExp(r'0+$');
+
+/// MECP v1.6.0 §6.6: rounded half away from zero to 6 fractional digits, without
+/// `+`, trailing fractional zeros (one kept) or `-` on zero. Null when [value] is
+/// outside ±180 or not a number.
+String? _canonicalCoordinate(double value) {
+  final magnitude = value.abs();
+  if (!(magnitude <= _gpsMaxMagnitude)) return null;
+  final fixed = _roundHalfAwayFromZero(magnitude)
+      .toStringAsFixed(_gpsFractionDigits)
+      .replaceFirst(_trailingZeros, '');
+  final canonical = fixed.endsWith('.') ? '${fixed}0' : fixed;
+  return value.isNegative && canonical != '0.0' ? '-$canonical' : canonical;
+}
+
+/// Rounds the shortest decimal that reads back as [magnitude], as a decoder would
+/// have received it. [double.toStringAsFixed] alone rounds the binary value, so
+/// 48.8566125 would give 48.856612.
+double _roundHalfAwayFromZero(double magnitude) {
+  // Dart writes values below 1e-6 with an exponent.
+  if (magnitude < 1e-6) return magnitude >= 5e-7 ? 1e-6 : 0;
+  final text = magnitude.toString();
+  final firstDroppedDigit = text.indexOf('.') + 1 + _gpsFractionDigits;
+  if (firstDroppedDigit >= text.length) return magnitude;
+  final truncated = double.parse(text.substring(0, firstDroppedDigit));
+  return text.codeUnitAt(firstDroppedDigit) >= 0x35 ? truncated + 1e-6 : truncated;
 }
 
 bool _isDigit(int codeUnit) => codeUnit >= 0x30 && codeUnit <= 0x39;
