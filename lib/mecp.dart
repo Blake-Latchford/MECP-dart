@@ -110,9 +110,9 @@ class Message {
   /// then [freetextTail].
   ///
   /// Null when it would take more than [bufferSize] UTF-8 bytes (never more
-  /// than 200), or when a field can't be encoded: a value outside its encoding
-  /// pattern, or one that wouldn't decode back to this message.
-  String? encode(int bufferSize) {
+  /// than 200, the default), or when a field can't be encoded: a value outside
+  /// its encoding pattern, or one that wouldn't decode back to this message.
+  String? encode([int bufferSize = _maxBytes]) {
     if (duration != null && duration!.inMicroseconds % Duration.microsecondsPerMinute != 0)
       return null;
     final conventions = <({String token, RegExp pattern})>[

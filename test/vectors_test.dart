@@ -101,6 +101,12 @@ void main() {
       expect(message.encode(10), 'MECP/3/T05');
       expect(message.encode(9), isNull);
     });
+    test('defaults the buffer size to 200 bytes', () {
+      mecp.Message withTail(int length) =>
+          mecp.Message(severity: 3, codes: const ['T05'], freetextTail: 'x' * length);
+      expect(withTail(189).encode(), hasLength(200));
+      expect(withTail(190).encode(), isNull);
+    });
     test('is null over 200 bytes, whatever the buffer size', () {
       final message = mecp.Message(severity: 3, codes: const ['T05'], freetextTail: 'x' * 200);
       expect(message.encode(1000), isNull);
