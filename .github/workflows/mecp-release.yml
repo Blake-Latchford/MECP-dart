@@ -1,0 +1,25 @@
+name: MECP release
+
+# Fails while mecp-org/MECP has a release newer than the one this package implements.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          implemented="v$(sed -n "s/^const String mecpVersion = '\(.*\)';/\1/p" lib/src/patterns.dart)"
+          latest="$(gh api repos/mecp-org/MECP/releases/latest --jq .tag_name)"
+          echo "Implemented $implemented, latest $latest"
+          if [ "$implemented" != "$latest" ]; then
+            echo "::error::mecp-org/MECP released $latest; this package implements $implemented"
+            exit 1
+          fi

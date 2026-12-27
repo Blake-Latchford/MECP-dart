@@ -1,7 +1,7 @@
 /// MECP (Mesh Emergency Communication Protocol) encoder and decoder.
 ///
 /// Follows MECP v1.6.0 §6.1. The regexes come from the upstream pack in `src/patterns.dart`.
-library mecp;
+library;
 
 import 'dart:convert' show utf8;
 import 'dart:math' show max, min;
@@ -12,8 +12,73 @@ export 'src/patterns.dart' show mecpVersion;
 
 const String _prefix = 'MECP/';
 
-typedef Gps = ({double lat, double lon});
 typedef HourMinute = ({int hour, int minute});
+
+/// A position in decimal degrees.
+///
+/// A decoded position keeps the digits it was received with and encodes from
+/// them: MECP v1.6.0 §6.6 rounds a coordinate as written, and a double can't
+/// always carry that (48.856612499999999999 reads as the double 48.8566125).
+/// Equality compares [lat] and [lon] only.
+class Gps {
+  final double lat;
+  final double lon;
+  final ({String lat, String lon})? _received;
+
+  const Gps({required this.lat, required this.lon}) : _received = null;
+
+  Gps._received(String lat, String lon)
+      : lat = double.parse(lat),
+        lon = double.parse(lon),
+        _received = (lat: lat, lon: lon);
+
+  /// The MECP v1.6.0 §6.6 canonical form; null outside ±90° latitude or ±180° longitude.
+  ({String lat, String lon})? get _canonical {
+    if (!(lat.abs() <= _latitudeMax && lon.abs() <= _longitudeMax)) return null;
+    final decimals = _received ?? (lat: _shortestDecimal(lat), lon: _shortestDecimal(lon));
+    return (lat: _canonicalCoordinate(decimals.lat), lon: _canonicalCoordinate(decimals.lon));
+  }
+
+  @override
+  bool operator ==(Object other) => other is Gps && other.lat == lat && other.lon == lon;
+
+  @override
+  int get hashCode => Object.hash(lat, lon);
+
+  /// The MECP v1.6.0 §6.6 canonical form, such as `48.652,20.1305`. Out of
+  /// range, [lat] and [lon] unrounded.
+  @override
+  String toString() {
+    final canonical = _canonical;
+    return canonical == null ? '$lat,$lon' : '${canonical.lat},${canonical.lon}';
+  }
+}
+
+/// Why [Message.encode] refused a message.
+enum EncodeFailure {
+  /// More UTF-8 bytes than the buffer size.
+  tooLong,
+
+  /// A character MECP never sends: a line break, U+FEFF or Unicode whitespace
+  /// other than a space (MECP v1.6.0 §6.1 Wire, Encoders and rule 8).
+  forbiddenCharacter,
+
+  /// A value MECP can't carry: an invalid severity or code, a field outside its
+  /// encoding pattern, or one that wouldn't decode as given, such as a duration
+  /// without `R03`.
+  invalidField,
+}
+
+/// Thrown by [Message.encode] for a message it can't encode.
+class EncodeException implements Exception {
+  final EncodeFailure failure;
+  final String message;
+
+  const EncodeException(this.failure, this.message);
+
+  @override
+  String toString() => 'EncodeException: $message';
+}
 
 /// An MECP message: severity, codes and the freetext conventions of MECP v1.6.0 §6.1.
 class Message {
@@ -35,11 +100,12 @@ class Message {
   final String? freetextTail;
 
   /// The most UTF-8 bytes a conforming message may have (MECP v1.6.0 §6.1 Wire).
-  static const int _maxBytes = 200;
+  static const int maxBytes = 200;
 
-  const Message({
+  /// Keeps its own unmodifiable copy of [codes].
+  Message({
     required this.severity,
-    required this.codes,
+    required List<String> codes,
     this.appDesignator,
     this.gps,
     this.timestamp,
@@ -49,7 +115,7 @@ class Message {
     this.pax,
     this.duration,
     this.freetextTail,
-  });
+  }) : codes = List.unmodifiable(codes);
 
   /// Null when [message] isn't an MECP message.
   static Message? tryParse(String message) {
@@ -57,7 +123,7 @@ class Message {
     final messageMatch = _message.firstMatch(trimmed);
     if (messageMatch == null) return null;
     final severity = int.parse(messageMatch[1]!);
-    final codes = List<String>.unmodifiable(messageMatch[2]!.split(_whitespaceRun));
+    final codes = messageMatch[2]!.split(_whitespaceRun);
     final freetext = messageMatch[3];
     if (freetext == null) return Message(severity: severity, codes: codes);
     return _decodeFreetext(severity, codes, freetext);
@@ -70,8 +136,7 @@ class Message {
     final appDesignator = codes.any(_isPrivateUse)
         ? decoder.decode(_appDesignator, null, (match) => match[1]!)
         : null;
-    final gps = decoder.decode(
-        _gps, _isGpsValid, (match) => (lat: double.parse(match[1]!), lon: double.parse(match[2]!)));
+    final gps = decoder.decode(_gps, _isGpsValid, (match) => Gps._received(match[1]!, match[2]!));
     final timestamp = decoder.decode(
         _timestamp, null, (match) => (hour: int.parse(match[1]!), minute: int.parse(match[2]!)));
     final language =
@@ -106,62 +171,103 @@ class Message {
   bool get isBeaconAck => codes.contains('B02');
   bool get isBeaconCancel => codes.contains('B03');
 
-  /// The message in MECP v1.6.0 §6.6 canonical form: the codes in ascending
-  /// order, the conventions in §6.1 rule 5 order with each GPS coordinate
-  /// rounded to 6 fractional digits, then [freetextTail].
+  /// The MECP v1.6.0 §6.6 canonical form of the message a receiver decodes:
+  /// the codes in ascending order, the conventions in §6.1 rule 5 order with
+  /// each GPS coordinate rounded to 6 fractional digits, then [freetextTail].
+  /// A convention written in [freetextTail] decodes as that convention, so a
+  /// tail of `bring 5pax` encodes as `5pax bring`.
   ///
-  /// Null when it would take more than [bufferSize] UTF-8 bytes (never more
-  /// than 200, the default), when it would contain a U+FEFF (§6.1 Encoders), or
-  /// when a field can't be encoded: a value outside its encoding pattern, or
-  /// one that wouldn't decode back to this message.
-  String? encode([int bufferSize = _maxBytes]) {
-    if (duration != null && duration!.inMicroseconds % Duration.microsecondsPerMinute != 0)
-      return null;
-    final sortedCodes = [...codes]..sort();
-    ({String lat, String lon})? gpsText;
-    if (gps case final value?) {
-      final lat = _canonicalCoordinate(value.lat), lon = _canonicalCoordinate(value.lon);
-      if (lat == null || lon == null) return null;
-      gpsText = (lat: lat, lon: lon);
+  /// Throws an [EncodeException] when the message can't be encoded, or would take
+  /// more than [bufferSize] UTF-8 bytes. Throws a [RangeError] unless
+  /// [bufferSize] is from 1 to [maxBytes].
+  String encode([int bufferSize = maxBytes]) {
+    RangeError.checkValueInInterval(bufferSize, 1, maxBytes, 'bufferSize');
+    final decoded = tryParse(_assemble()) ??
+        (throw EncodeException(
+            EncodeFailure.invalidField, 'severity $severity or codes $codes are not valid MECP'));
+    final fields = <String, (Object?, Object?)>{
+      'appDesignator': (appDesignator, decoded.appDesignator),
+      'gps': (gps?.toString(), decoded.gps?.toString()),
+      'timestamp': (timestamp, decoded.timestamp),
+      'language': (language, decoded.language),
+      'callsign': (callsign, decoded.callsign),
+      'reference': (reference, decoded.reference),
+      'pax': (pax, decoded.pax),
+      'duration': (duration, decoded.duration),
+    };
+    for (final MapEntry(key: field, value: (given, received)) in fields.entries) {
+      if (given != null && given != received) {
+        throw EncodeException(
+            EncodeFailure.invalidField, '$field $given would not decode as given');
+      }
     }
-    final conventions = <({String token, RegExp pattern})>[
-      if (appDesignator case final value?) (token: value, pattern: _appDesignatorEncode),
-      if (gpsText case final value?) (token: '${value.lat},${value.lon}', pattern: _gpsEncode),
+    final message = decoded._assemble();
+    final length = utf8.encode(message).length;
+    if (length > bufferSize) {
+      throw EncodeException(
+          EncodeFailure.tooLong, '$length UTF-8 bytes, over the buffer size of $bufferSize');
+    }
+    return message;
+  }
+
+  /// The fields written out in canonical order, unchecked against the decoder.
+  String _assemble() {
+    if (duration != null && duration!.inMicroseconds % Duration.microsecondsPerMinute != 0) {
+      throw const EncodeException(
+          EncodeFailure.invalidField, 'duration is not a whole number of minutes');
+    }
+    if (gps != null && gps!._canonical == null) {
+      throw EncodeException(EncodeFailure.invalidField, 'gps $gps is out of range');
+    }
+    final conventions = <({String field, String token, RegExp pattern})>[
+      if (appDesignator case final value?)
+        (field: 'appDesignator', token: value, pattern: _appDesignatorEncode),
+      if (gps case final value?) (field: 'gps', token: '$value', pattern: _gpsEncode),
       if (timestamp case final value?)
-        (token: '@${_twoDigits(value.hour)}${_twoDigits(value.minute)}', pattern: _timestampEncode),
-      if (language case final value?) (token: '@$value', pattern: _languageEncode),
-      if (callsign case final value?) (token: '~$value', pattern: _callsignEncode),
-      if (reference case final value?) (token: '#$value', pattern: _referenceEncode),
-      if (pax case final value?) (token: '${value}pax', pattern: _paxEncode),
+        (
+          field: 'timestamp',
+          token: '@${_twoDigits(value.hour)}${_twoDigits(value.minute)}',
+          pattern: _timestampEncode
+        ),
+      if (language case final value?)
+        (field: 'language', token: '@$value', pattern: _languageEncode),
+      if (callsign case final value?)
+        (field: 'callsign', token: '~$value', pattern: _callsignEncode),
+      if (reference case final value?)
+        (field: 'reference', token: '#$value', pattern: _referenceEncode),
+      if (pax case final value?) (field: 'pax', token: '${value}pax', pattern: _paxEncode),
       if (duration case final value?)
-        (token: _durationToken(value.inMinutes), pattern: _durationEncode),
+        (field: 'duration', token: _durationToken(value.inMinutes), pattern: _durationEncode),
     ];
-    if (conventions.any((convention) => !convention.pattern.hasMatch(convention.token))) {
-      return null;
+    for (final convention in conventions) {
+      if (!convention.pattern.hasMatch(convention.token)) {
+        throw EncodeException(EncodeFailure.invalidField,
+            '${convention.field} encodes as "${convention.token}", outside its encoding pattern');
+      }
     }
     final freetext = [
       for (final convention in conventions) convention.token,
       if (freetextTail case final tail?) tail,
     ].join(' ');
-    final message =
-        '$_prefix$severity/${sortedCodes.join(' ')}${freetext.isEmpty ? '' : ' $freetext'}';
-    if (message.runes.any(_isForbidden)) return null;
-    if (utf8.encode(message).length > min(bufferSize, _maxBytes)) return null;
-    final canonical = Message(
-      severity: severity,
-      codes: sortedCodes,
-      appDesignator: appDesignator,
-      gps:
-          gpsText == null ? null : (lat: double.parse(gpsText.lat), lon: double.parse(gpsText.lon)),
-      timestamp: timestamp,
-      language: language,
-      callsign: callsign,
-      reference: reference,
-      pax: pax,
-      duration: duration,
-      freetextTail: freetextTail,
-    );
-    return tryParse(message) == canonical ? message : null;
+    final message = '$_prefix$severity/${([
+      ...codes
+    ]..sort()).join(' ')}${freetext.isEmpty ? '' : ' $freetext'}';
+    for (final codePoint in message.runes) {
+      if (_isForbidden(codePoint)) {
+        throw EncodeException(EncodeFailure.forbiddenCharacter,
+            'contains U+${codePoint.toRadixString(16).toUpperCase().padLeft(4, '0')}');
+      }
+    }
+    return message;
+  }
+
+  /// [encode], but null instead of an [EncodeException].
+  String? tryEncode([int bufferSize = maxBytes]) {
+    try {
+      return encode(bufferSize);
+    } on EncodeException {
+      return null;
+    }
   }
 
   /// Every field but [codes]: records compare and hash structurally, lists don't.
@@ -227,7 +333,9 @@ final _language = _wrap(patterns.languageDecodePattern);
 final _callsign = _wrap(patterns.callsignDecodePattern);
 final _reference = _wrap(patterns.referenceDecodePattern);
 final _pax = _wrap(patterns.paxDecodePattern);
-final _durations = [for (final pattern in patterns.durationDecodePatterns) _wrap(pattern)];
+final _durations = {
+  for (final kind in _DurationKind.values) kind: _wrap(patterns.durationDecodePatterns[kind.index]),
+};
 
 final _appDesignatorEncode = _anchor(patterns.appDesignatorEncodePattern);
 final _gpsEncode = _anchor(patterns.gpsEncodePattern);
@@ -301,35 +409,27 @@ class _FreetextDecoder {
 
 bool _isPrivateUse(String code) => code.startsWith(patterns.appDesignatorScopeCategory);
 
-/// Parse an ASCII digit run, clamping huge values to the int32 maximum.
-int _clampInt(String digits) {
-  var value = 0;
-  for (final codeUnit in digits.codeUnits) {
-    value = value * 10 + (codeUnit - 0x30);
-    if (value > _intMax) return _intMax;
-  }
-  return value;
-}
+/// Parse an ASCII digit run, clamping huge values to the int32 maximum. MECP sets
+/// no upper bound; this package clamps so a huge count neither fails to parse nor
+/// overflows [Duration], and stays exact when compiled to JavaScript.
+/// [int.tryParse] is null past 64 bits on the VM and inexact past 2^53 on the web.
+int _clampInt(String digits) => min(int.tryParse(digits) ?? _intMax, _intMax);
 
 int _clamp(int value) => value > _intMax ? _intMax : value;
 
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
-// Duration kinds, in the order of patterns.durationDecodePatterns.
-const _hoursMinutes = 0, _hours = 1, _days = 3, _bareNumber = 4;
+/// In the order of patterns.durationDecodePatterns.
+enum _DurationKind { hoursMinutes, hours, minutes, days, bareNumber }
 
-int _minutes(int kind, RegExpMatch match) {
+int _minutes(_DurationKind kind, RegExpMatch match) {
   final leading = _clampInt(match[1]!);
-  switch (kind) {
-    case _hoursMinutes:
-      return _clamp(leading * 60 + _clampInt(match[2]!));
-    case _hours:
-      return _clamp(leading * 60);
-    case _days:
-      return _clamp(leading * _minutesPerDay);
-    default:
-      return leading; // minutes, bare number
-  }
+  return switch (kind) {
+    _DurationKind.hoursMinutes => _clamp(leading * 60 + _clampInt(match[2]!)),
+    _DurationKind.hours => _clamp(leading * 60),
+    _DurationKind.days => _clamp(leading * _minutesPerDay),
+    _DurationKind.minutes || _DurationKind.bareNumber => leading,
+  };
 }
 
 String _durationToken(int minutes) {
@@ -340,33 +440,36 @@ String _durationToken(int minutes) {
 }
 
 const int _gpsFractionDigits = 6;
-const double _gpsMaxMagnitude = 180;
+const double _latitudeMax = 90, _longitudeMax = 180;
+final _sign = RegExp('^[+-]');
 final _trailingZeros = RegExp(r'0+$');
 
-/// MECP v1.6.0 §6.6: rounded half away from zero to 6 fractional digits, without
-/// `+`, trailing fractional zeros (one kept) or `-` on zero. Null when [value] is
-/// outside ±180 or not a number.
-String? _canonicalCoordinate(double value) {
+/// The shortest decimal that reads back as [value], as a decoder would have received it.
+String _shortestDecimal(double value) {
   final magnitude = value.abs();
-  if (!(magnitude <= _gpsMaxMagnitude)) return null;
-  final fixed = _roundHalfAwayFromZero(magnitude)
-      .toStringAsFixed(_gpsFractionDigits)
-      .replaceFirst(_trailingZeros, '');
-  final canonical = fixed.endsWith('.') ? '${fixed}0' : fixed;
-  return value.isNegative && canonical != '0.0' ? '-$canonical' : canonical;
+  // Dart writes values below 1e-6 with an exponent. Only their first 7
+  // fractional digits matter to [_canonicalCoordinate], and those are
+  // 0.0000005 or 0.0000000.
+  if (magnitude > 0 && magnitude < 1e-6) {
+    if (magnitude < 5e-7) return '0.0';
+    return value.isNegative ? '-0.0000005' : '0.0000005';
+  }
+  return value.toString();
 }
 
-/// Rounds the shortest decimal that reads back as [magnitude], as a decoder would
-/// have received it. [double.toStringAsFixed] alone rounds the binary value, so
-/// 48.8566125 would give 48.856612.
-double _roundHalfAwayFromZero(double magnitude) {
-  // Dart writes values below 1e-6 with an exponent.
-  if (magnitude < 1e-6) return magnitude >= 5e-7 ? 1e-6 : 0;
-  final text = magnitude.toString();
-  final firstDroppedDigit = text.indexOf('.') + 1 + _gpsFractionDigits;
-  if (firstDroppedDigit >= text.length) return magnitude;
-  final truncated = double.parse(text.substring(0, firstDroppedDigit));
-  return text.codeUnitAt(firstDroppedDigit) >= 0x35 ? truncated + 1e-6 : truncated;
+/// MECP v1.6.0 §6.6: [decimal] rounded half away from zero to 6 fractional
+/// digits, without `+`, leading zeros, trailing fractional zeros (one kept) or
+/// `-` on zero.
+String _canonicalCoordinate(String decimal) {
+  final [whole, fraction] = decimal.replaceFirst(_sign, '').split('.');
+  final fractionDigits = fraction.padRight(_gpsFractionDigits + 1, '0');
+  var scaled = int.parse(whole + fractionDigits.substring(0, _gpsFractionDigits));
+  if (fractionDigits.codeUnitAt(_gpsFractionDigits) >= 0x35) scaled++;
+  final digits = scaled.toString().padLeft(_gpsFractionDigits + 1, '0');
+  final split = digits.length - _gpsFractionDigits;
+  final kept = digits.substring(split).replaceFirst(_trailingZeros, '');
+  final canonical = '${digits.substring(0, split)}.${kept.isEmpty ? '0' : kept}';
+  return decimal.startsWith('-') && scaled != 0 ? '-$canonical' : canonical;
 }
 
 bool _isDigit(int codeUnit) => codeUnit >= 0x30 && codeUnit <= 0x39;
@@ -402,11 +505,11 @@ bool _isGpsValid(RegExpMatch match) {
 final _decimalMarkThenDigit = RegExp('[.,][0-9]');
 final _colonThenMinutes = RegExp(':[0-5][0-9]');
 
-bool _isDurationValid(String text, int kind, RegExpMatch match) {
+bool _isDurationValid(String text, _DurationKind kind, RegExpMatch match) {
   if (_minutes(kind, match) <= 0) return false;
   final group1Start = _group1Start(text, match);
   if (_isColonClockMinutes(text, group1Start, match[1]!)) return false;
-  if (kind != _bareNumber) return !_isDecimalFraction(text, group1Start);
+  if (kind != _DurationKind.bareNumber) return !_isDecimalFraction(text, group1Start);
   if (match[2] != null) return false;
   // `1.5h` is not 1 minute, and `14:30` is a clock, not an ETA.
   final afterGroup1 = text.substring(group1Start + match[1]!.length);
@@ -416,11 +519,12 @@ bool _isDurationValid(String text, int kind, RegExpMatch match) {
 
 Duration? _decodeDuration(_FreetextDecoder decoder) {
   RegExpMatch? best;
-  var bestKind = 0;
-  for (var kind = 0; kind < _durations.length; kind++) {
-    if (kind == _bareNumber && best != null) break; // the bare number is only a fallback
-    final match = decoder.firstValid(
-        _durations[kind], (match) => _isDurationValid(decoder.unclaimed, kind, match));
+  var bestKind = _DurationKind.hoursMinutes;
+  for (final MapEntry(key: kind, value: pattern) in _durations.entries) {
+    // The bare number is only a fallback.
+    if (kind == _DurationKind.bareNumber && best != null) break;
+    final match =
+        decoder.firstValid(pattern, (match) => _isDurationValid(decoder.unclaimed, kind, match));
     // First by position; on a tie the earlier pattern (already in best) wins.
     if (match != null && (best == null || match.start < best.start)) {
       best = match;

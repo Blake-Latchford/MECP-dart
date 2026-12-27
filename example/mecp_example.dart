@@ -10,10 +10,10 @@ void main() {
 
   print(Message.tryParse('hello MECP/0/M01')); // null: not an MECP message
 
-  const outgoing = Message(
+  final outgoing = Message(
     severity: 2,
     codes: ['C01', 'R03'],
-    gps: (lat: 48.652, lon: 20.1305),
+    gps: Gps(lat: 48.652, lon: 20.1305),
     duration: Duration(minutes: 90),
     freetextTail: 'at hut',
   );
