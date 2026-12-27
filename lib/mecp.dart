@@ -60,7 +60,10 @@ class Message {
     final codes = List<String>.unmodifiable(messageMatch[2]!.split(_whitespaceRun));
     final freetext = messageMatch[3];
     if (freetext == null) return Message(severity: severity, codes: codes);
+    return _decodeFreetext(severity, codes, freetext);
+  }
 
+  static Message _decodeFreetext(int severity, List<String> codes, String freetext) {
     // MECP v1.6.0 §6.1 rule 5: conventions decode in this order, and each claims its token
     // before the next one searches.
     final decoder = _FreetextDecoder(freetext);
