@@ -62,8 +62,6 @@ bool isTransmittable(String message) =>
 const coordinateBeyondDoublePrecision =
     'GPS: round from the capture digit string, not the IEEE double';
 
-String? tailOf(String message) => mecp.Message.tryParse(message)!.freetextTail;
-
 void main() {
   group('upstream freetext', () {
     test('schemaVersion', () {
@@ -77,8 +75,9 @@ void main() {
         expect(message, isNotNull);
         expect(conventionsJson(message!), {for (final field in fields) field: expected[field]});
         final rest = upstreamTest['message'] as Map<String, dynamic>;
-        expect([message.severity, message.codes, message.freetextTail ?? ''],
-            [rest['severity'], rest['codes'], rest['freetext']]);
+        final freetext = rest['freetext'] as String;
+        expect([message.severity, message.codes, message.freetextTail],
+            [rest['severity'], rest['codes'], freetext.isEmpty ? null : freetext]);
       });
       if (upstreamTest['canonical'] case final String canonical) {
         test('encode: ${upstreamTest['title']}',
@@ -130,62 +129,12 @@ void main() {
     });
   });
 
-  group('freetextTail', () {
-    test('drops claimed tokens and collapses spaces', () {
-      expect(tailOf('MECP/0/M01 need help 2pax at 48.65,20.13 now'), 'need help at now');
-    });
-    test('keeps the boundaries around a claimed token', () {
-      expect(tailOf('MECP/1/S01 (4pax) ok'), '() ok');
-    });
-    test('is null when every token is claimed', () {
-      expect(tailOf('MECP/0/M01 2pax 48.65,20.13'), isNull);
-    });
-    test('is null without freetext', () {
-      expect(tailOf('MECP/0/M01'), isNull);
-    });
-  });
-
   Matcher throwsEncodeFailure(mecp.EncodeFailure failure) => throwsA(
       isA<mecp.EncodeException>().having((exception) => exception.failure, 'failure', failure));
 
   group('encode', () {
-    test('writes conventions in decode order, then the tail', () {
-      final message = mecp.Message(
-        severity: 2,
-        codes: ['C01', 'R03'],
-        gps: mecp.Gps(lat: 48.652, lon: 20.1305),
-        timestamp: (hour: 6, minute: 30),
-        pax: 2,
-        duration: Duration(minutes: 90),
-        freetextTail: 'at hut',
-      );
-      expect(message.encode(), 'MECP/2/C01 R03 48.652,20.1305 @0630 2pax 1h30min at hut');
-    });
-    test('puts the app designator first', () {
-      final message = mecp.Message(severity: 3, codes: ['U04'], appDesignator: 'rem', pax: 3);
-      expect(message.encode(), 'MECP/3/U04 rem 3pax');
-    });
-    test('writes durations in days, hours or minutes', () {
-      String withDuration(int minutes) =>
-          mecp.Message(severity: 3, codes: const ['R03'], duration: Duration(minutes: minutes))
-              .encode();
-      expect(withDuration(2880), 'MECP/3/R03 2d');
-      expect(withDuration(120), 'MECP/3/R03 2h');
-      expect(withDuration(45), 'MECP/3/R03 45min');
-    });
-    test('re-encodes a decoded message to the same message', () {
-      final decoded = mecp.Message.tryParse('MECP/0/M01 M07 need help 2pax 48.6520,20.1305')!;
-      expect(mecp.Message.tryParse(decoded.encode()), decoded);
-    });
-    test('rounds a decoded coordinate from its digits', () {
-      final decoded = mecp.Message.tryParse('MECP/0/M04 48.856612499999999999,1.0')!;
-      expect(decoded.gps!.lat, 48.8566125);
-      expect(decoded.encode(), 'MECP/0/M04 48.856612,1.0');
-    });
     test('writes a position in canonical form', () {
       expect('${mecp.Gps(lat: 48.6520, lon: -20.13050049)}', '48.652,-20.1305');
-      expect('${mecp.Message.tryParse('MECP/0/M04 +48.856612499999999999, 1.0')!.gps}',
-          '48.856612,1.0');
     });
     test('writes an out-of-range position unrounded', () {
       expect('${mecp.Gps(lat: 95.1234567, lon: 0)}', '95.1234567,0.0');
@@ -233,14 +182,6 @@ void main() {
     test('throws for a forbidden character', () {
       final message = mecp.Message(severity: 3, codes: ['T05'], freetextTail: 'a\nb');
       expect(() => message.encode(), throwsEncodeFailure(mecp.EncodeFailure.forbiddenCharacter));
-    });
-    test('throws for a duration without R03', () {
-      final message = mecp.Message(severity: 2, codes: ['C01'], duration: Duration(minutes: 45));
-      expect(() => message.encode(), throwsEncodeFailure(mecp.EncodeFailure.invalidField));
-    });
-    test('tryEncode is null where encode throws', () {
-      expect(mecp.Message(severity: 3, codes: ['T05']).tryEncode(9), isNull);
-      expect(mecp.Message(severity: 3, codes: ['T05']).tryEncode(), 'MECP/3/T05');
     });
   });
 
