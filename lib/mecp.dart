@@ -164,25 +164,29 @@ class Message {
     return tryParse(message) == canonical ? message : null;
   }
 
+  /// Every field but [codes]: records compare and hash structurally, lists don't.
+  Object get _fields => (
+        severity,
+        appDesignator,
+        gps,
+        timestamp,
+        language,
+        callsign,
+        reference,
+        pax,
+        duration,
+        freetextTail
+      );
+
   @override
   bool operator ==(Object other) =>
       other is Message &&
-      other.severity == severity &&
+      other._fields == _fields &&
       other.codes.length == codes.length &&
-      Iterable.generate(codes.length).every((index) => other.codes[index] == codes[index]) &&
-      other.appDesignator == appDesignator &&
-      other.gps == gps &&
-      other.timestamp == timestamp &&
-      other.language == language &&
-      other.callsign == callsign &&
-      other.reference == reference &&
-      other.pax == pax &&
-      other.duration == duration &&
-      other.freetextTail == freetextTail;
+      Iterable.generate(codes.length).every((index) => other.codes[index] == codes[index]);
 
   @override
-  int get hashCode => Object.hash(severity, Object.hashAll(codes), appDesignator, gps, timestamp,
-      language, callsign, reference, pax, duration, freetextTail);
+  int get hashCode => Object.hash(_fields, Object.hashAll(codes));
 }
 
 const int _intMax = 2147483647;
