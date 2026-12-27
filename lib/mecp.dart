@@ -384,14 +384,19 @@ class _FreetextDecoder {
     return null;
   }
 
-  void claim(RegExpMatch match) => _claimed.fillRange(_tokenStart(match), _tokenEnd(match), true);
+  void claim(RegExpMatch match) {
+    _claimed.fillRange(_tokenStart(match), _tokenEnd(match), true);
+    _unclaimed = null;
+  }
 
   bool _overlapsClaim(RegExpMatch match) =>
-      _claimed.sublist(_tokenStart(match), _tokenEnd(match)).contains(true);
+      _claimed.getRange(_tokenStart(match), _tokenEnd(match)).contains(true);
+
+  String? _unclaimed;
 
   /// [text] with each claimed character read as a space, for the checks that look
   /// around a match (MECP v1.6.0 §6.1 rule 6).
-  String get unclaimed => String.fromCharCodes([
+  String get unclaimed => _unclaimed ??= String.fromCharCodes([
         for (var index = 0; index < text.length; index++)
           _claimed[index] ? 0x20 : text.codeUnitAt(index),
       ]);
@@ -483,12 +488,16 @@ bool _isDecimalFraction(String text, int group1Start) =>
 final _minuteDigits = RegExp(r'^[0-5][0-9]$');
 final _hourBeforeColon = RegExp(r'(?:^|[^0-9])(?:[01]?[0-9]|2[0-3])$');
 
+/// A one- or two-digit hour and the non-digit before it: all [_hourBeforeColon] reads.
+const int _hourBeforeColonLength = 3;
+
 /// Whether group 1 is the minute field of an `H:MM` clock, with or without `@`.
 bool _isColonClockMinutes(String text, int group1Start, String digits) =>
     group1Start >= 1 &&
     text[group1Start - 1] == ':' &&
     _minuteDigits.hasMatch(digits) &&
-    _hourBeforeColon.hasMatch(text.substring(0, group1Start - 1));
+    _hourBeforeColon.hasMatch(
+        text.substring(max(0, group1Start - 1 - _hourBeforeColonLength), group1Start - 1));
 
 /// The guards read the number with its leading zeros, which start the pax token.
 bool _isPaxValid(String text, RegExpMatch match) {
@@ -512,9 +521,9 @@ bool _isDurationValid(String text, _DurationKind kind, RegExpMatch match) {
   if (kind != _DurationKind.bareNumber) return !_isDecimalFraction(text, group1Start);
   if (match[2] != null) return false;
   // `1.5h` is not 1 minute, and `14:30` is a clock, not an ETA.
-  final afterGroup1 = text.substring(group1Start + match[1]!.length);
-  return !afterGroup1.startsWith(_decimalMarkThenDigit) &&
-      !afterGroup1.startsWith(_colonThenMinutes);
+  final group1End = group1Start + match[1]!.length;
+  return !text.startsWith(_decimalMarkThenDigit, group1End) &&
+      !text.startsWith(_colonThenMinutes, group1End);
 }
 
 Duration? _decodeDuration(_FreetextDecoder decoder) {

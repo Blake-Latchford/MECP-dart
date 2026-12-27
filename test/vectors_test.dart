@@ -106,6 +106,30 @@ void main() {
     });
   });
 
+  // Each input took about 20 seconds when every rejected match rescanned the freetext.
+  // A test timeout can't interrupt a synchronous parse, so the parse is timed.
+  group('decodes in linear time', () {
+    mecp.Message parseQuickly(String codes, String token) {
+      final stopwatch = Stopwatch()..start();
+      final message = mecp.Message.tryParse('$codes ${List.filled(16000, token).join(' ')}')!;
+      expect(stopwatch.elapsed, lessThan(Duration(seconds: 2)));
+      return message;
+    }
+
+    test('past decimal fractions before pax', () {
+      expect(parseQuickly('MECP/1/S01', '1.5pax').pax, isNull);
+    });
+    test('past clock minutes before pax', () {
+      expect(parseQuickly('MECP/1/S01', '1:30pax').pax, isNull);
+    });
+    test('past decimal fractions before a duration', () {
+      expect(parseQuickly('MECP/2/R03', '1.5h').duration, isNull);
+    });
+    test('past clock minutes before a duration', () {
+      expect(parseQuickly('MECP/2/R03', '1:30h').duration, isNull);
+    });
+  });
+
   group('freetextTail', () {
     test('drops claimed tokens and collapses spaces', () {
       expect(tailOf('MECP/0/M01 need help 2pax at 48.65,20.13 now'), 'need help at now');
