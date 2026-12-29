@@ -1,7 +1,7 @@
 name: mecp
 description: MECP (Mesh Emergency Communication Protocol) encoder/decoder.
 version: 0.1.0
-repository: https://github.com/Blake-Latchford/MECP-dart
+repository: https://github.com/mecp-org/mecp-dart
 
 environment:
   sdk: ">=3.0.0 <4.0.0"

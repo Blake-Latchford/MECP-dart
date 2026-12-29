@@ -1,7 +1,7 @@
 # mecp
 
-[![CI](https://github.com/Blake-Latchford/MECP-dart/actions/workflows/ci.yml/badge.svg)](https://github.com/Blake-Latchford/MECP-dart/actions/workflows/ci.yml)
-[![MECP release](https://github.com/Blake-Latchford/MECP-dart/actions/workflows/mecp-release.yml/badge.svg)](https://github.com/Blake-Latchford/MECP-dart/actions/workflows/mecp-release.yml)
+[![CI](https://github.com/mecp-org/mecp-dart/actions/workflows/ci.yml/badge.svg)](https://github.com/mecp-org/mecp-dart/actions/workflows/ci.yml)
+[![MECP release](https://github.com/mecp-org/mecp-dart/actions/workflows/mecp-release.yml/badge.svg)](https://github.com/mecp-org/mecp-dart/actions/workflows/mecp-release.yml)
 
 Encoder and decoder for [MECP](https://github.com/mecp-org/MECP) (Mesh Emergency Communication Protocol) v1.6.1 in pure Dart, with no dependencies.
 
@@ -21,7 +21,7 @@ The package is not on pub.dev yet. Depend on it from git, pinned to a commit:
 dependencies:
   mecp:
     git:
-      url: https://github.com/Blake-Latchford/MECP-dart
+      url: https://github.com/mecp-org/mecp-dart
       ref: <commit>
 ```
 
