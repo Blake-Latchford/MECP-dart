@@ -15,14 +15,8 @@ The decoder reads the §6.1 freetext conventions: app designator, GPS position, 
 
 ## Install
 
-The package is not on pub.dev yet. Depend on it from git, pinned to a commit:
-
-```yaml
-dependencies:
-  mecp:
-    git:
-      url: https://github.com/mecp-org/mecp-dart
-      ref: <commit>
+```sh
+dart pub add mecp
 ```
 
 ## Use
