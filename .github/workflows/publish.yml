@@ -17,4 +17,5 @@ jobs:
           git checkout -q FETCH_HEAD
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
+      - run: dart test
       - run: dart pub publish --force
