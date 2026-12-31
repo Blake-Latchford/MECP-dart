@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 - Breaking: `Message.severity` is a `Severity` enum, `mayday` to `routine`, instead of an `int`. `Severity.digit` is the digit sent.
+- `EncodeException.byteCount` and `EncodeException.bufferSize` give the UTF-8 bytes a message over the buffer size would take and the buffer size it was encoded against.
 
 ## 0.1.0
 
