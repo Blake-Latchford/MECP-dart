@@ -1,3 +1,7 @@
+## 0.1.0
+
+- `dart run tool/fuzz.dart` fuzzes decoding and encoding. The library is unchanged.
+
 ## 0.0.1
 
 - README: install from pub.dev, and a badge with the implemented MECP version that turns red when MECP releases a newer one.
