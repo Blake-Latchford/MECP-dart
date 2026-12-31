@@ -1,3 +1,7 @@
+## [Unreleased]
+
+- Breaking: `Message.severity` is a `Severity` enum, `mayday` to `routine`, instead of an `int`. `Severity.index` is the digit sent.
+
 ## 0.1.0
 
 - `dart run tool/fuzz.dart` fuzzes decoding and encoding. The library is unchanged.
