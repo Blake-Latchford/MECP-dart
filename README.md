@@ -39,6 +39,8 @@ reply.encode(); // MECP/3/R03 45min
 
 `dart test` runs the MECP v1.6.0 freetext conformance suite, vendored in `test/data/upstream/freetext/`: decoding, and encoding to each case's canonical form.
 
+`dart run tool/fuzz.dart` fuzzes for 60 seconds (or the number of seconds given) with random mutations of the suite's inputs: any string through `Message.tryParse` and `encode`, and each canonical form must encode to itself. It prints the first failing input.
+
 ## License
 
 MIT. The vendored conformance files are from [mecp-org/MECP](https://github.com/mecp-org/MECP), under CC0 1.0.
