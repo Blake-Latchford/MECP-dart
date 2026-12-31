@@ -29,7 +29,7 @@ message?.pax; // 2
 message?.gps; // 48.652,20.1305
 message?.freetextTail; // need help
 
-final reply = Message(severity: 3, codes: ['R03'], duration: Duration(minutes: 45));
+final reply = Message(severity: Severity.routine, codes: ['R03'], duration: Duration(minutes: 45));
 reply.encode(); // MECP/3/R03 45min
 ```
 

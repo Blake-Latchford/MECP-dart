@@ -11,7 +11,7 @@ void main() {
   print(Message.tryParse('hello MECP/0/M01')); // null: not an MECP message
 
   final outgoing = Message(
-    severity: 2,
+    severity: Severity.safety,
     codes: ['C01', 'R03'],
     gps: Gps(lat: 48.652, lon: 20.1305),
     duration: Duration(minutes: 90),
