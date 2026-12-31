@@ -2,6 +2,7 @@ name: MECP release
 
 # Publishes the README's "implements MECP" badge, red while mecp-org/MECP has a
 # release newer than the one this package implements, and fails the run then.
+# Then it opens a pull request that vendors that release.
 on:
   push:
     branches: [main]
@@ -24,6 +25,9 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      implemented: ${{ steps.compare.outputs.implemented }}
+      latest: ${{ steps.compare.outputs.latest }}
     steps:
       # actions/checkout can't fetch from a SHA-256 repository.
       - run: |
@@ -62,3 +66,59 @@ jobs:
             echo "::error::mecp-org/MECP released ${LATEST:-an unreadable version}; this package implements $IMPLEMENTED"
             exit 1
           fi
+
+  # CI doesn't run on a pull request opened with GITHUB_TOKEN, so this job runs
+  # the tests and puts the result in the pull request.
+  revendor:
+    needs: check
+    if: >-
+      !cancelled() && needs.check.outputs.latest != '' && needs.check.outputs.implemented != 'v' &&
+      needs.check.outputs.implemented != needs.check.outputs.latest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LATEST: ${{ needs.check.outputs.latest }}
+      BRANCH: mecp-${{ needs.check.outputs.latest }}
+    steps:
+      - id: existing
+        run: |
+          count="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state all --json number --jq length)"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      # actions/checkout can't fetch from a SHA-256 repository.
+      - if: steps.existing.outputs.count == '0'
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - if: steps.existing.outputs.count == '0'
+        run: |
+          for file in manifest.json tests.json; do
+            gh api -H "Accept: application/vnd.github.raw" \
+              "repos/mecp-org/MECP/contents/freetext/$file?ref=$LATEST" > "test/data/upstream/freetext/$file"
+          done
+          sed -i "s/^const String mecpVersion = '.*';/const String mecpVersion = '${LATEST#v}';/" lib/src/patterns.dart
+      - if: steps.existing.outputs.count == '0'
+        uses: dart-lang/setup-dart@v1
+      - if: steps.existing.outputs.count == '0'
+        id: test
+        run: |
+          dart pub get
+          result="$( (dart test || true) | grep -E ': (All (other )?tests passed!|Some tests failed\.)$' | tail -n 1)"
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+      - if: steps.existing.outputs.count == '0'
+        env:
+          RESULT: ${{ steps.test.outputs.result }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "Vendor the MECP $LATEST conformance suite"
+          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$BRANCH"
+          printf '%s\n\n%s\n' \
+            "Copies \`freetext/manifest.json\` and \`freetext/tests.json\` from [mecp-org/MECP $LATEST](https://github.com/mecp-org/MECP/releases/tag/$LATEST) and sets \`mecpVersion\`. The patterns in \`lib/src/patterns.dart\` are not regenerated: compare them with that release's \`freetext/patterns.json\`." \
+            "CI doesn't run on a pull request opened by GitHub Actions. \`dart test\` on this branch: \`$RESULT\`" \
+            > "$RUNNER_TEMP/body.md"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Vendor the MECP $LATEST conformance suite" --body-file "$RUNNER_TEMP/body.md"
