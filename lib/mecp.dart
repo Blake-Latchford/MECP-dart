@@ -74,7 +74,13 @@ class EncodeException implements Exception {
   final EncodeFailure failure;
   final String message;
 
-  const EncodeException(this.failure, this.message);
+  /// For [EncodeFailure.tooLong], the UTF-8 bytes the message would take.
+  final int? byteCount;
+
+  /// For [EncodeFailure.tooLong], the buffer size the message was encoded against.
+  final int? bufferSize;
+
+  const EncodeException(this.failure, this.message, {this.byteCount, this.bufferSize});
 
   @override
   String toString() => 'EncodeException: $message';
@@ -218,7 +224,8 @@ class Message {
     final length = utf8.encode(message).length;
     if (length > bufferSize) {
       throw EncodeException(
-          EncodeFailure.tooLong, '$length UTF-8 bytes, over the buffer size of $bufferSize');
+          EncodeFailure.tooLong, '$length UTF-8 bytes, over the buffer size of $bufferSize',
+          byteCount: length, bufferSize: bufferSize);
     }
     return message;
   }

@@ -144,6 +144,26 @@ void main() {
       expect(message.encode(10), 'MECP/3/T05');
       expect(() => message.encode(9), throwsEncodeFailure(mecp.EncodeFailure.tooLong));
     });
+    test('gives the byte count and buffer size of a message over the buffer size', () {
+      final message = mecp.Message(
+          severity: mecp.Severity.routine, codes: const ['T05'], freetextTail: 'caf\u00e9' * 50);
+      expect(
+          () => message.encode(180),
+          throwsA(isA<mecp.EncodeException>()
+              .having((exception) => exception.byteCount, 'byteCount', 261)
+              .having((exception) => exception.bufferSize, 'bufferSize', 180)));
+    });
+    test('gives no byte count or buffer size for other failures', () {
+      final withoutSizes = throwsA(isA<mecp.EncodeException>()
+          .having((exception) => exception.byteCount, 'byteCount', isNull)
+          .having((exception) => exception.bufferSize, 'bufferSize', isNull));
+      expect(() => mecp.Message(severity: mecp.Severity.routine, codes: ['t05']).encode(),
+          withoutSizes);
+      expect(
+          () => mecp.Message(severity: mecp.Severity.routine, codes: ['T05'], freetextTail: 'a\nb')
+              .encode(),
+          withoutSizes);
+    });
     test('defaults the buffer size to 200 bytes', () {
       mecp.Message withTail(int length) => mecp.Message(
           severity: mecp.Severity.routine, codes: const ['T05'], freetextTail: 'x' * length);
