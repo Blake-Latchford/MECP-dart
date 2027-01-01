@@ -3,7 +3,7 @@
 [![pub](https://img.shields.io/pub/v/mecp)](https://pub.dev/packages/mecp)
 [![Implements MECP](https://img.shields.io/endpoint?url=https%3A%2F%2Fmecp-org.github.io%2Fmecp-dart%2Fmecp.json)](https://github.com/mecp-org/MECP/releases)
 
-Encoder and decoder for [MECP](https://github.com/mecp-org/MECP) (Mesh Emergency Communication Protocol) v1.6.0 in pure Dart, with no dependencies.
+Encoder and decoder for [MECP](https://github.com/mecp-org/MECP) (Mesh Emergency Communication Protocol) v1.6.1 in pure Dart, with no dependencies.
 
 An MECP message is one line of at most 200 UTF-8 bytes: a severity, one or more codes, and optional freetext.
 
@@ -37,7 +37,7 @@ reply.encode(); // MECP/3/R03 45min
 
 ## Conformance
 
-`dart test` runs the MECP v1.6.0 freetext conformance suite, vendored in `test/data/upstream/freetext/`: decoding, and encoding to each case's canonical form.
+`dart test` runs the MECP v1.6.1 freetext conformance suite, vendored in `test/data/upstream/freetext/`: decoding, and encoding to each case's canonical form.
 
 `dart run tool/fuzz.dart` fuzzes for 60 seconds (or the number of seconds given) with random mutations of the suite's inputs: any string through `Message.tryParse` and `encode`, and each canonical form must encode to itself. It prints the first failing input.
 

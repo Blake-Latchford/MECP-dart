@@ -200,6 +200,6 @@ void main() {
     expect(message.isBeaconAck, isTrue);
     expect(message.isBeaconCancel, isTrue);
     expect(mecp.Message.tryParse('MECP/0/M01')!.isBeacon, isFalse);
-    expect(mecp.mecpVersion, '1.6.0');
+    expect(mecp.mecpVersion, '1.6.1');
   });
 }
