@@ -1,0 +1,209 @@
+name: MECP upgrade
+
+# Runs in a fork of mecp-org/mecp-dart whose main mirrors upstream. When
+# mecp-org/MECP has a release newer than the one main implements, it vendors
+# the release's conformance suite on a branch and opens a pull request into
+# main: Claude fixes what the tests and the fuzzer find, and the pull request
+# says what still fails.
+on:
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch to upgrade
+        default: main
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: upgrade
+  cancel-in-progress: false
+
+env:
+  BASE: ${{ inputs.base || 'main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      implemented: ${{ steps.compare.outputs.implemented }}
+      latest: ${{ steps.compare.outputs.latest }}
+      upgrade: ${{ steps.compare.outputs.upgrade }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # Fails when upstream changed a workflow, which GITHUB_TOKEN may not push.
+      - name: Bring main up to mecp-org/mecp-dart
+        if: env.BASE == 'main'
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main
+      # actions/checkout can't fetch from a SHA-256 repository.
+      - run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/heads/$BASE"
+          git checkout -q FETCH_HEAD
+      - id: compare
+        run: |
+          implemented="v$(sed -n "s/^const String mecpVersion = '\(.*\)';/\1/p" lib/src/patterns.dart)"
+          latest="$(gh api repos/mecp-org/MECP/releases/latest --jq .tag_name)"
+          echo "Implemented $implemented, latest $latest"
+          upgrade=false
+          if [ "$implemented" != v ] && [ "$implemented" != "$latest" ]; then
+            # A closed pull request into this branch stops the upgrade being tried again.
+            pulls="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "mecp-$latest" --base "$BASE" --state all --json number --jq length)"
+            if [ "$pulls" = 0 ]; then
+              upgrade=true
+            fi
+          fi
+          echo "implemented=$implemented" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"
+
+  upgrade:
+    needs: check
+    if: needs.check.outputs.upgrade == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMPLEMENTED: ${{ needs.check.outputs.implemented }}
+      LATEST: ${{ needs.check.outputs.latest }}
+      BRANCH: mecp-${{ needs.check.outputs.latest }}
+      FUZZ_SECONDS: "600"
+    steps:
+      # actions/checkout can't fetch from a SHA-256 repository.
+      - run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/heads/$BASE"
+          git checkout -q FETCH_HEAD
+          git remote add origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "RESULTS=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+
+      - id: vendor
+        run: |
+          mkdir -p "$RESULTS"
+          gh release download "$LATEST" --repo mecp-org/MECP --pattern "freetext-conformance-$LATEST.zip" \
+            --dir "$RUNNER_TEMP"
+          unzip -q -o "$RUNNER_TEMP/freetext-conformance-$LATEST.zip" manifest.json tests.json \
+            -d test/data/upstream/freetext
+          unzip -q -o "$RUNNER_TEMP/freetext-conformance-$LATEST.zip" patterns.json -d "$RESULTS"
+          old="${IMPLEMENTED#v}"
+          new="${LATEST#v}"
+          sed -i "s/^const String mecpVersion = '.*';/const String mecpVersion = '$new';/" lib/src/patterns.dart
+          sed -i "/mecp.mecpVersion/s/'${old//./\\.}'/'$new'/" test/vectors_test.dart
+          sed -i "s/\bv${old//./\\.}\b/v$new/g" README.md
+          git commit -q -am "Vendor the MECP $LATEST conformance suite"
+          git push -q origin "HEAD:refs/heads/$BRANCH"
+
+      - name: What changed in MECP
+        run: |
+          gh release view "$LATEST" --repo mecp-org/MECP --json body --jq .body > "$RESULTS/release-notes.md"
+          git init -q "$RUNNER_TEMP/MECP"
+          git -C "$RUNNER_TEMP/MECP" fetch -q --depth=1 https://github.com/mecp-org/MECP.git \
+            "refs/tags/$IMPLEMENTED:refs/tags/$IMPLEMENTED" "refs/tags/$LATEST:refs/tags/$LATEST"
+          git -C "$RUNNER_TEMP/MECP" diff "$IMPLEMENTED" "$LATEST" -- \
+            SPEC.md CHANGELOG.md freetext packages/mecp > "$RESULTS/mecp.diff"
+
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+
+      - id: before
+        run: |
+          failed=""
+          dart test > "$RESULTS/test.log" 2>&1 || failed="$failed test"
+          { dart format --output=none --set-exit-if-changed . && dart analyze --fatal-infos; } \
+            > "$RESULTS/lint.log" 2>&1 || failed="$failed lint"
+          dart run tool/fuzz.dart "$FUZZ_SECONDS" > "$RESULTS/fuzz.log" 2>&1 || failed="$failed fuzz"
+          echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
+
+      - if: steps.before.outputs.failed != ''
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          claude_args: |
+            --model claude-opus-5-6
+            --max-turns 150
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,Edit(./lib/**),Edit(./test/*.dart),Edit(./README.md),Bash(dart test*),Bash(dart format *),Bash(dart analyze *),Bash(dart run tool/fuzz.dart*),Bash(git status),Bash(git diff *),Bash(git log *),Bash(git add *),Bash(git commit *),Bash(git push origin HEAD:refs/heads/${{ env.BRANCH }}),Bash(gh pr create *)"
+          prompt: |
+            This is mecp-dart, a pure-Dart MECP encoder and decoder. The branch
+            ${{ env.BRANCH }} vendors the MECP ${{ env.LATEST }} conformance suite into
+            test/data/upstream/freetext/ in place of ${{ env.IMPLEMENTED }}, and sets
+            mecpVersion. Bring the library up to ${{ env.LATEST }}.
+
+            In ${{ env.RESULTS }}: mecp.diff is what changed in MECP between the two releases
+            (SPEC.md, CHANGELOG.md, freetext/, and the JavaScript reference codec in
+            packages/mecp/); release-notes.md is the release's notes; patterns.json is the
+            release's freetext/patterns.json; test.log, lint.log and fuzz.log are the checks
+            below on this branch before you start. These failed: ${{ steps.before.outputs.failed }}.
+
+            1. Make these pass: `dart test`; `dart format --output=none --set-exit-if-changed .`
+               and `dart analyze --fatal-infos`; `dart run tool/fuzz.dart ${{ env.FUZZ_SECONDS }}`.
+               A fuzz failure prints the failing input.
+            2. lib/src/patterns.dart is copied by hand from patterns.json: make it match
+               ${{ env.LATEST }}'s, and keep its header comment true.
+            3. Change only lib/, test/*.dart and README.md. Add a focused test for each fix;
+               don't delete or weaken existing tests. Comment only what the code can't say.
+            4. Not bugs: a decoded message that re-encodes to a different canonical form (MECP
+               ADR 0008), and an encoder refusing a message.
+            5. Commit each fix on its own with a one-line title that says what changed, then
+               `git push origin HEAD:refs/heads/${{ env.BRANCH }}`.
+            6. Always open the pull request, also when you fixed nothing:
+               `gh pr create --base ${{ env.BASE }} --head ${{ env.BRANCH }} --title "Implement MECP ${{ env.LATEST }}" --body-file - <<'EOF'`
+               with the body, then `EOF`; add `--draft` if a check in step 1 still fails. Start the
+               body with what still fails, with the failing output, and anything you are
+               unsure of; then say briefly which MECP changes needed code changes and what you
+               changed. Add no "Generated with Claude Code" line. End it with "Written by Claude in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}".
+
+      - name: Open the pull request if nothing else did
+        if: always() && steps.vendor.outcome == 'success'
+        env:
+          BEFORE: ${{ steps.before.outcome }}
+          FAILED: ${{ steps.before.outputs.failed }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pulls="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" --state all --json number --jq length)"
+          if [ "$pulls" != 0 ]; then
+            exit 0
+          fi
+          if [ "$BEFORE" = success ] && [ -z "$FAILED" ]; then
+            body="The tests, lint and fuzz pass with no code changes."
+            draft=""
+          else
+            body="Claude didn't open a pull request. Before it ran, these failed: ${FAILED:-unknown}. See $RUN."
+            draft="--draft"
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" $draft \
+            --title "Implement MECP $LATEST" --body "$body"
+
+      # CI on a pull request opened with GITHUB_TOKEN waits for approval.
+      - name: Approve CI on the pull request
+        if: always() && steps.vendor.outcome == 'success'
+        run: |
+          for attempt in $(seq 1 12); do
+            runs="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --event pull_request \
+              --status action_required --json databaseId --jq '.[].databaseId')"
+            if [ -n "$runs" ]; then
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$runs" ]; then
+            echo "::warning::No CI run on $BRANCH waits for approval"
+          fi
+          for run in $runs; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/approve"
+          done
