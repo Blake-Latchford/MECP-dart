@@ -220,6 +220,17 @@ void main() {
       expect(() => mecp.Message(severity: mecp.Severity.routine, codes: ['t05']).encode(),
           throwsEncodeFailure(mecp.EncodeFailure.invalidField));
     });
+    test('throws for an invalid code that would still decode', () {
+      for (final codes in [
+        ['A00', 'B'],
+        ['A00', 't05'],
+        ['T05 T05'],
+      ]) {
+        expect(() => mecp.Message(severity: mecp.Severity.routine, codes: codes).encode(),
+            throwsEncodeFailure(mecp.EncodeFailure.invalidField),
+            reason: '$codes');
+      }
+    });
     test('throws for a forbidden character', () {
       final message =
           mecp.Message(severity: mecp.Severity.routine, codes: ['T05'], freetextTail: 'a\nb');
