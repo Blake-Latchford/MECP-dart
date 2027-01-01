@@ -1,7 +1,7 @@
 // From mecp-org/MECP freetext/patterns.json at v1.6.1, the boundary class B from
 // MECP v1.6.0 §6.1 rule 4, and the whitespace set from MECP v1.6.0 §6.6.
 
-const String mecpVersion = '1.6.1';
+const String mecpVersion = '1.6.0';
 const String durationScope = 'R03';
 const String appDesignatorScopeCategory = 'U';
 
