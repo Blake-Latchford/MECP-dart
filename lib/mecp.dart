@@ -1,6 +1,6 @@
 /// MECP (Mesh Emergency Communication Protocol) encoder and decoder.
 ///
-/// Follows MECP v1.6.0 §6.1. The regexes come from the upstream pack in `src/patterns.dart`.
+/// Follows MECP v1.6.1 §6.1. The regexes come from the upstream pack in `src/patterns.dart`.
 library;
 
 import 'dart:convert' show utf8;
@@ -17,7 +17,7 @@ typedef HourMinute = ({int hour, int minute});
 /// A position in decimal degrees.
 ///
 /// A decoded position keeps the digits it was received with and encodes from
-/// them: MECP v1.6.0 §6.6 rounds a coordinate as written, and a double can't
+/// them: MECP v1.6.1 §6.6 rounds a coordinate as written, and a double can't
 /// always carry that (48.856612499999999999 reads as the double 48.8566125).
 /// Equality compares [lat] and [lon] only.
 class Gps {
@@ -32,7 +32,7 @@ class Gps {
         lon = double.parse(lon),
         _received = (lat: lat, lon: lon);
 
-  /// The MECP v1.6.0 §6.6 canonical form; null outside ±90° latitude or ±180° longitude.
+  /// The MECP v1.6.1 §6.6 canonical form; null outside ±90° latitude or ±180° longitude.
   ({String lat, String lon})? get _canonical {
     if (!(lat.abs() <= _latitudeMax && lon.abs() <= _longitudeMax)) return null;
     final decimals = _received ?? (lat: _shortestDecimal(lat), lon: _shortestDecimal(lon));
@@ -45,7 +45,7 @@ class Gps {
   @override
   int get hashCode => Object.hash(lat, lon);
 
-  /// The MECP v1.6.0 §6.6 canonical form, such as `48.652,20.1305`. Out of
+  /// The MECP v1.6.1 §6.6 canonical form, such as `48.652,20.1305`. Out of
   /// range, [lat] and [lon] unrounded.
   @override
   String toString() {
@@ -60,7 +60,7 @@ enum EncodeFailure {
   tooLong,
 
   /// A character MECP never sends: a line break, U+FEFF or Unicode whitespace
-  /// other than a space (MECP v1.6.0 §6.1 Wire, Encoders and rule 8).
+  /// other than a space (MECP v1.6.1 §6.1 Wire, Encoders and rule 8).
   forbiddenCharacter,
 
   /// A value MECP can't carry: an invalid severity or code, a field outside its
@@ -80,7 +80,7 @@ class EncodeException implements Exception {
   String toString() => 'EncodeException: $message';
 }
 
-/// An MECP message: severity, codes and the freetext conventions of MECP v1.6.0 §6.1.
+/// An MECP message: severity, codes and the freetext conventions of MECP v1.6.1 §6.1.
 class Message {
   final int severity;
   final List<String> codes;
@@ -96,10 +96,10 @@ class Message {
 
   /// The freetext no convention claimed, with runs of spaces collapsed and the
   /// ends trimmed. Boundary characters next to a claimed token stay
-  /// (MECP v1.6.0 §6.1 rule 7).
+  /// (MECP v1.6.1 §6.1 rule 7).
   final String? freetextTail;
 
-  /// The most UTF-8 bytes a conforming message may have (MECP v1.6.0 §6.1 Wire).
+  /// The most UTF-8 bytes a conforming message may have (MECP v1.6.1 §6.1 Wire).
   static const int maxBytes = 200;
 
   /// Keeps its own unmodifiable copy of [codes].
@@ -130,7 +130,7 @@ class Message {
   }
 
   static Message _decodeFreetext(int severity, List<String> codes, String freetext) {
-    // MECP v1.6.0 §6.1 rule 5: conventions decode in this order, and each claims its token
+    // MECP v1.6.1 §6.1 rule 5: conventions decode in this order, and each claims its token
     // before the next one searches.
     final decoder = _FreetextDecoder(freetext);
     final appDesignator = codes.any(_isPrivateUse)
@@ -171,7 +171,7 @@ class Message {
   bool get isBeaconAck => codes.contains('B02');
   bool get isBeaconCancel => codes.contains('B03');
 
-  /// The MECP v1.6.0 §6.6 canonical form of the message a receiver decodes:
+  /// The MECP v1.6.1 §6.6 canonical form of the message a receiver decodes:
   /// the codes in ascending order, the conventions in §6.1 rule 5 order with
   /// each GPS coordinate rounded to 6 fractional digits, then [freetextTail].
   /// A convention written in [freetextTail] decodes as that convention, so a
@@ -298,8 +298,8 @@ class Message {
 const int _intMax = 2147483647;
 const int _minutesPerDay = 1440;
 
-/// Never on the wire: line breaks (MECP v1.6.0 §6.1 Wire), BOM and Unicode whitespace
-/// (MECP v1.6.0 §6.1 rule 8).
+/// Never on the wire: line breaks (MECP v1.6.1 §6.1 Wire), BOM and Unicode whitespace
+/// (MECP v1.6.1 §6.1 rule 8).
 bool _isForbidden(int codePoint) =>
     codePoint == 0x0A ||
     codePoint == 0x0C ||
@@ -315,8 +315,8 @@ bool _isForbidden(int codePoint) =>
     codePoint == 0x205F ||
     codePoint == 0x3000;
 
-/// MECP v1.6.0 §6.1 rule 4: `(?:^|B)(?:pattern)(B|$)`. The right boundary is the last
-/// group so the token's end is known (MECP v1.6.0 §6.1 rules 6 and 7).
+/// MECP v1.6.1 §6.1 rule 4: `(?:^|B)(?:pattern)(B|$)`. The right boundary is the last
+/// group so the token's end is known (MECP v1.6.1 §6.1 rules 6 and 7).
 RegExp _wrap(String pattern) =>
     RegExp('(?:^|${patterns.boundaryPattern})(?:$pattern)(${patterns.boundaryPattern}|\$)');
 
@@ -346,7 +346,7 @@ final _referenceEncode = _anchor(patterns.referenceEncodePattern);
 final _paxEncode = _anchor(patterns.paxEncodePattern);
 final _durationEncode = _anchor(patterns.durationEncodePatterns.join('|'));
 
-/// The match minus the one-code-point boundary on each side (MECP v1.6.0 §6.1 rule 7).
+/// The match minus the one-code-point boundary on each side (MECP v1.6.1 §6.1 rule 7).
 int _tokenStart(RegExpMatch match) =>
     match[0]!.isNotEmpty && _boundary.hasMatch(match[0]![0]) ? match.start + 1 : match.start;
 int _tokenEnd(RegExpMatch match) => match.end - match[match.groupCount]!.length;
@@ -356,7 +356,7 @@ int _tokenEnd(RegExpMatch match) => match.end - match[match.groupCount]!.length;
 // zero where zeros come before it, so its first occurrence in the token is it.
 int _group1Start(String text, RegExpMatch match) => text.indexOf(match[1]!, _tokenStart(match));
 
-/// The freetext and the characters claimed so far (MECP v1.6.0 §6.1 rule 5).
+/// The freetext and the characters claimed so far (MECP v1.6.1 §6.1 rule 5).
 class _FreetextDecoder {
   final String text;
   final List<bool> _claimed;
@@ -370,7 +370,7 @@ class _FreetextDecoder {
     return value(match);
   }
 
-  /// MECP v1.6.0 §6.1 rules 5 and 6: the first match by position whose token is unclaimed and
+  /// MECP v1.6.1 §6.1 rules 5 and 6: the first match by position whose token is unclaimed and
   /// passes [isValid]. A failed match resumes the search at its token's end.
   RegExpMatch? firstValid(RegExp pattern, bool Function(RegExpMatch)? isValid) {
     var position = 0;
@@ -395,13 +395,13 @@ class _FreetextDecoder {
   String? _unclaimed;
 
   /// [text] with each claimed character read as a space, for the checks that look
-  /// around a match (MECP v1.6.0 §6.1 rule 6).
+  /// around a match (MECP v1.6.1 §6.1 rule 6).
   String get unclaimed => _unclaimed ??= String.fromCharCodes([
         for (var index = 0; index < text.length; index++)
           _claimed[index] ? 0x20 : text.codeUnitAt(index),
       ]);
 
-  /// MECP v1.6.0 §6.6 rule 3.
+  /// MECP v1.6.1 §6.6 rule 3.
   String? get tail {
     final remaining = String.fromCharCodes([
       for (var index = 0; index < text.length; index++)
@@ -462,7 +462,7 @@ String _shortestDecimal(double value) {
   return value.toString();
 }
 
-/// MECP v1.6.0 §6.6: [decimal] rounded half away from zero to 6 fractional
+/// MECP v1.6.1 §6.6: [decimal] rounded half away from zero to 6 fractional
 /// digits, without `+`, leading zeros, trailing fractional zeros (one kept) or
 /// `-` on zero.
 String _canonicalCoordinate(String decimal) {
@@ -549,7 +549,7 @@ final _separatorRun = RegExp('[_-]+');
 
 String _normaliseReference(String tag) => _asciiLower(tag).replaceAll(_separatorRun, '-');
 
-// ASCII-only case folding (MECP v1.6.0 §6.1 rule 5): never locale-sensitive.
+// ASCII-only case folding (MECP v1.6.1 §6.1 rule 5): never locale-sensitive.
 String _asciiLower(String text) => String.fromCharCodes(text.codeUnits
     .map((codeUnit) => codeUnit >= 0x41 && codeUnit <= 0x5A ? codeUnit + 32 : codeUnit));
 String _asciiUpper(String text) => String.fromCharCodes(text.codeUnits

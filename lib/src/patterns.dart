@@ -1,5 +1,5 @@
 // From mecp-org/MECP freetext/patterns.json at v1.6.1, the boundary class B from
-// MECP v1.6.0 §6.1 rule 4, and the whitespace set from MECP v1.6.0 §6.6.
+// MECP v1.6.1 §6.1 rule 4, and the whitespace set from MECP v1.6.1 §6.6.
 
 const String mecpVersion = '1.6.1';
 const String durationScope = 'R03';
@@ -19,7 +19,7 @@ const String languageDecodePattern = "@([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)"
 const String callsignDecodePattern = "~([A-Za-z0-9]+(?:/[A-Za-z0-9]+)*)";
 const String referenceDecodePattern = "#([A-Za-z0-9_-]+)";
 
-/// In MECP v1.6.0 §6.1 Duration order: hours and minutes, hours, minutes, days, bare number.
+/// In MECP v1.6.1 §6.1 Duration order: hours and minutes, hours, minutes, days, bare number.
 const List<String> durationDecodePatterns = [
   "(?:[Ee][Tt][Aa] ?)?([0-9]+) ?[Hh] ?([0-9]+) ?[Mm][Ii][Nn]",
   "(?:[Ee][Tt][Aa] ?)?([0-9]+) ?[Hh]",
@@ -37,7 +37,7 @@ const String languageEncodePattern = "@([a-z]{2,3}(?:-[a-z0-9]{2,8})*)";
 const String callsignEncodePattern = "~([A-Z0-9]+(?:/[A-Z0-9]+)*)";
 const String referenceEncodePattern = "#([a-z0-9]+(?:-[a-z0-9]+)*)";
 
-/// In MECP v1.6.0 §6.1 Duration order: minutes, hours with optional minutes, days.
+/// In MECP v1.6.1 §6.1 Duration order: minutes, hours with optional minutes, days.
 const List<String> durationEncodePatterns = [
   "([1-9][0-9]*)min",
   "([1-9][0-9]*)h(?:([0-5]?[0-9])min)?",
