@@ -223,7 +223,7 @@ class Message {
   /// [bufferSize] is from 1 to [maxBytes].
   String encode([int bufferSize = maxBytes]) {
     RangeError.checkValueInInterval(bufferSize, 1, maxBytes, 'bufferSize');
-    final decoded = tryParse(_assemble()) ??
+    final decoded = (codes.every(_codeEncode.hasMatch) ? tryParse(_assemble()) : null) ??
         (throw EncodeException(EncodeFailure.invalidField, 'codes $codes are not valid MECP'));
     final fields = <String, (Object?, Object?)>{
       'appDesignator': (appDesignator, decoded.appDesignator),
@@ -365,6 +365,7 @@ RegExp _anchor(String pattern) => RegExp('^(?:$pattern)\$');
 
 final _envelopeStart = RegExp('MECP/([0-3])/([A-Z][0-9]{2})');
 final _code = RegExp('[A-Z][0-9]{2}');
+final _codeEncode = _anchor(_code.pattern);
 final _lineBreak = RegExp('[\\n\\f\\r\\u0085\\u2028\\u2029]');
 final _whitespaceRun = RegExp('${patterns.whitespacePattern}+');
 final _whitespace = _anchor(patterns.whitespacePattern);
