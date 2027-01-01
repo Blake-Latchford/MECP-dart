@@ -129,6 +129,12 @@ void main() {
     });
   });
 
+  test('decodes a million codes', () {
+    final message = mecp.Message.tryParse('MECP/1/S01${' M01' * 1000000} help')!;
+    expect(message.codes.length, 1000001);
+    expect(message.freetextTail, 'help');
+  });
+
   Matcher throwsEncodeFailure(mecp.EncodeFailure failure) => throwsA(
       isA<mecp.EncodeException>().having((exception) => exception.failure, 'failure', failure));
 
