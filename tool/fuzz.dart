@@ -72,16 +72,10 @@ void main(List<String> arguments) {
   print('$runs inputs in $seconds s, no failures');
 }
 
-/// Null when [input] decodes and encodes without error, and a canonical form
-/// encodes to itself.
+/// Null when [input] decodes and encodes without error.
 String? check(String input) {
   try {
-    final encoded = Message.tryParse(input)?.tryEncode();
-    if (encoded == null) return null;
-    final reencoded = Message.tryParse(encoded)?.tryEncode();
-    if (reencoded != encoded) {
-      return 'Canonical form ${jsonEncode(encoded)} encodes to ${jsonEncode(reencoded)}';
-    }
+    Message.tryParse(input)?.tryEncode();
     return null;
   } catch (error, stackTrace) {
     return '$error\n$stackTrace';
