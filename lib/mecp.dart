@@ -80,8 +80,18 @@ class EncodeException implements Exception {
   String toString() => 'EncodeException: $message';
 }
 
-/// The severity levels of MECP v1.6.0 §6.1, in order: [Severity.index] is the digit sent.
-enum Severity { mayday, urgent, safety, routine }
+/// The severity levels of MECP v1.6.0 §6.1.
+enum Severity {
+  mayday(0),
+  urgent(1),
+  safety(2),
+  routine(3);
+
+  const Severity(this.digit);
+
+  /// The digit sent after `MECP/`.
+  final int digit;
+}
 
 /// An MECP message: severity, codes and the freetext conventions of MECP v1.6.0 §6.1.
 class Message {
@@ -125,7 +135,8 @@ class Message {
     final trimmed = _stripLineEnding(message).replaceFirst(_trailingWhitespace, '');
     final messageMatch = _message.firstMatch(trimmed);
     if (messageMatch == null) return null;
-    final severity = Severity.values[int.parse(messageMatch[1]!)];
+    final digit = int.parse(messageMatch[1]!);
+    final severity = Severity.values.firstWhere((severity) => severity.digit == digit);
     final codes = messageMatch[2]!.split(_whitespaceRun);
     final freetext = messageMatch[3];
     if (freetext == null) return Message(severity: severity, codes: codes);
@@ -251,7 +262,7 @@ class Message {
       for (final convention in conventions) convention.token,
       if (freetextTail case final tail?) tail,
     ].join(' ');
-    final message = '$_prefix${severity.index}/${([
+    final message = '$_prefix${severity.digit}/${([
       ...codes
     ]..sort()).join(' ')}${freetext.isEmpty ? '' : ' $freetext'}';
     for (final codePoint in message.runes) {

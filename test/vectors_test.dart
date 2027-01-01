@@ -37,7 +37,7 @@ mecp.Message encoderInput(Map<String, dynamic> rest, Map<String, dynamic> expect
   final timestamp = (expected['timestamp'] as String?)?.split(':').map(int.parse).toList();
   final freetext = rest['freetext'] as String;
   return mecp.Message(
-    severity: mecp.Severity.values[rest['severity'] as int],
+    severity: mecp.Severity.values.firstWhere((severity) => severity.digit == rest['severity']),
     codes: (rest['codes'] as List).cast<String>(),
     appDesignator: expected['appDesignator'] as String?,
     gps: gps == null
@@ -76,7 +76,7 @@ void main() {
         expect(conventionsJson(message!), {for (final field in fields) field: expected[field]});
         final rest = upstreamTest['message'] as Map<String, dynamic>;
         final freetext = rest['freetext'] as String;
-        expect([message.severity.index, message.codes, message.freetextTail],
+        expect([message.severity.digit, message.codes, message.freetextTail],
             [rest['severity'], rest['codes'], freetext.isEmpty ? null : freetext]);
       });
       if (upstreamTest['canonical'] case final String canonical) {
