@@ -37,7 +37,7 @@ mecp.Message encoderInput(Map<String, dynamic> rest, Map<String, dynamic> expect
   final timestamp = (expected['timestamp'] as String?)?.split(':').map(int.parse).toList();
   final freetext = rest['freetext'] as String;
   return mecp.Message(
-    severity: rest['severity'] as int,
+    severity: mecp.Severity.values.firstWhere((severity) => severity.digit == rest['severity']),
     codes: (rest['codes'] as List).cast<String>(),
     appDesignator: expected['appDesignator'] as String?,
     gps: gps == null
@@ -76,7 +76,7 @@ void main() {
         expect(conventionsJson(message!), {for (final field in fields) field: expected[field]});
         final rest = upstreamTest['message'] as Map<String, dynamic>;
         final freetext = rest['freetext'] as String;
-        expect([message.severity, message.codes, message.freetextTail],
+        expect([message.severity.digit, message.codes, message.freetextTail],
             [rest['severity'], rest['codes'], freetext.isEmpty ? null : freetext]);
       });
       if (upstreamTest['canonical'] case final String canonical) {
@@ -140,54 +140,70 @@ void main() {
       expect('${mecp.Gps(lat: 95.1234567, lon: 0)}', '95.1234567,0.0');
     });
     test('throws over the buffer size', () {
-      final message = mecp.Message(severity: 3, codes: ['T05']);
+      final message = mecp.Message(severity: mecp.Severity.routine, codes: ['T05']);
       expect(message.encode(10), 'MECP/3/T05');
       expect(() => message.encode(9), throwsEncodeFailure(mecp.EncodeFailure.tooLong));
     });
     test('defaults the buffer size to 200 bytes', () {
-      mecp.Message withTail(int length) =>
-          mecp.Message(severity: 3, codes: const ['T05'], freetextTail: 'x' * length);
+      mecp.Message withTail(int length) => mecp.Message(
+          severity: mecp.Severity.routine, codes: const ['T05'], freetextTail: 'x' * length);
       expect(withTail(189).encode(), hasLength(200));
       expect(() => withTail(190).encode(), throwsEncodeFailure(mecp.EncodeFailure.tooLong));
     });
     test('rejects a buffer size outside 1 to 200 bytes', () {
-      final message = mecp.Message(severity: 3, codes: const ['T05']);
+      final message = mecp.Message(severity: mecp.Severity.routine, codes: const ['T05']);
       expect(() => message.encode(201), throwsRangeError);
       expect(() => message.encode(0), throwsRangeError);
     });
     test('encodes a convention in the tail as that convention', () {
-      final message = mecp.Message(severity: 1, codes: ['S01'], freetextTail: 'bring  5pax');
+      final message =
+          mecp.Message(severity: mecp.Severity.urgent, codes: ['S01'], freetextTail: 'bring  5pax');
       expect(message.encode(), 'MECP/1/S01 5pax bring');
     });
     test('throws for a field that would not decode as given', () {
-      expect(() => mecp.Message(severity: 3, codes: ['T05'], callsign: 'ABCDEFGHIJKLM').encode(),
-          throwsEncodeFailure(mecp.EncodeFailure.invalidField));
-      expect(() => mecp.Message(severity: 3, codes: ['T05'], appDesignator: 'rem').encode(),
-          throwsEncodeFailure(mecp.EncodeFailure.invalidField));
-    });
-    test('throws for a value outside its encoding pattern', () {
-      expect(() => mecp.Message(severity: 3, codes: ['T05'], language: 'EN').encode(),
+      expect(
+          () => mecp.Message(
+                  severity: mecp.Severity.routine, codes: ['T05'], callsign: 'ABCDEFGHIJKLM')
+              .encode(),
           throwsEncodeFailure(mecp.EncodeFailure.invalidField));
       expect(
-          () => mecp.Message(severity: 3, codes: ['T05'], gps: mecp.Gps(lat: 95.0, lon: 0.0))
+          () => mecp.Message(severity: mecp.Severity.routine, codes: ['T05'], appDesignator: 'rem')
               .encode(),
           throwsEncodeFailure(mecp.EncodeFailure.invalidField));
     });
-    test('throws for an invalid severity or code', () {
-      expect(() => mecp.Message(severity: 4, codes: ['T05']).encode(),
+    test('throws for a value outside its encoding pattern', () {
+      expect(
+          () => mecp.Message(severity: mecp.Severity.routine, codes: ['T05'], language: 'EN')
+              .encode(),
           throwsEncodeFailure(mecp.EncodeFailure.invalidField));
-      expect(() => mecp.Message(severity: 3, codes: ['t05']).encode(),
+      expect(
+          () => mecp.Message(
+                  severity: mecp.Severity.routine,
+                  codes: ['T05'],
+                  gps: mecp.Gps(lat: 95.0, lon: 0.0))
+              .encode(),
+          throwsEncodeFailure(mecp.EncodeFailure.invalidField));
+    });
+    test('throws for an invalid code', () {
+      expect(() => mecp.Message(severity: mecp.Severity.routine, codes: ['t05']).encode(),
           throwsEncodeFailure(mecp.EncodeFailure.invalidField));
     });
     test('throws for a forbidden character', () {
-      final message = mecp.Message(severity: 3, codes: ['T05'], freetextTail: 'a\nb');
+      final message =
+          mecp.Message(severity: mecp.Severity.routine, codes: ['T05'], freetextTail: 'a\nb');
       expect(() => message.encode(), throwsEncodeFailure(mecp.EncodeFailure.forbiddenCharacter));
     });
   });
 
+  test('decodes severity digits 0 to 3 as MAYDAY to ROUTINE', () {
+    expect(
+        [for (final digit in '0123'.split('')) mecp.Message.tryParse('MECP/$digit/T05')!.severity],
+        [mecp.Severity.mayday, mecp.Severity.urgent, mecp.Severity.safety, mecp.Severity.routine]);
+  });
+
   test('keeps its codes when the given list changes', () {
     final codes = ['M01'];
-    final message = mecp.Message(severity: 0, codes: codes);
+    final message = mecp.Message(severity: mecp.Severity.mayday, codes: codes);
     final hashCode = message.hashCode;
     codes.add('M02');
     expect(message.codes, ['M01']);

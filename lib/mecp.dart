@@ -63,7 +63,7 @@ enum EncodeFailure {
   /// other than a space (MECP v1.6.0 §6.1 Wire, Encoders and rule 8).
   forbiddenCharacter,
 
-  /// A value MECP can't carry: an invalid severity or code, a field outside its
+  /// A value MECP can't carry: an invalid code, a field outside its
   /// encoding pattern, or one that wouldn't decode as given, such as a duration
   /// without `R03`.
   invalidField,
@@ -80,9 +80,22 @@ class EncodeException implements Exception {
   String toString() => 'EncodeException: $message';
 }
 
+/// The severity levels of MECP v1.6.0 §6.1.
+enum Severity {
+  mayday(0),
+  urgent(1),
+  safety(2),
+  routine(3);
+
+  const Severity(this.digit);
+
+  /// The digit sent after `MECP/`.
+  final int digit;
+}
+
 /// An MECP message: severity, codes and the freetext conventions of MECP v1.6.0 §6.1.
 class Message {
-  final int severity;
+  final Severity severity;
   final List<String> codes;
 
   final String? appDesignator;
@@ -122,14 +135,15 @@ class Message {
     final trimmed = _stripLineEnding(message).replaceFirst(_trailingWhitespace, '');
     final messageMatch = _message.firstMatch(trimmed);
     if (messageMatch == null) return null;
-    final severity = int.parse(messageMatch[1]!);
+    final digit = int.parse(messageMatch[1]!);
+    final severity = Severity.values.firstWhere((severity) => severity.digit == digit);
     final codes = messageMatch[2]!.split(_whitespaceRun);
     final freetext = messageMatch[3];
     if (freetext == null) return Message(severity: severity, codes: codes);
     return _decodeFreetext(severity, codes, freetext);
   }
 
-  static Message _decodeFreetext(int severity, List<String> codes, String freetext) {
+  static Message _decodeFreetext(Severity severity, List<String> codes, String freetext) {
     // MECP v1.6.0 §6.1 rule 5: conventions decode in this order, and each claims its token
     // before the next one searches.
     final decoder = _FreetextDecoder(freetext);
@@ -183,8 +197,7 @@ class Message {
   String encode([int bufferSize = maxBytes]) {
     RangeError.checkValueInInterval(bufferSize, 1, maxBytes, 'bufferSize');
     final decoded = tryParse(_assemble()) ??
-        (throw EncodeException(
-            EncodeFailure.invalidField, 'severity $severity or codes $codes are not valid MECP'));
+        (throw EncodeException(EncodeFailure.invalidField, 'codes $codes are not valid MECP'));
     final fields = <String, (Object?, Object?)>{
       'appDesignator': (appDesignator, decoded.appDesignator),
       'gps': (gps?.toString(), decoded.gps?.toString()),
@@ -249,7 +262,7 @@ class Message {
       for (final convention in conventions) convention.token,
       if (freetextTail case final tail?) tail,
     ].join(' ');
-    final message = '$_prefix$severity/${([
+    final message = '$_prefix${severity.digit}/${([
       ...codes
     ]..sort()).join(' ')}${freetext.isEmpty ? '' : ' $freetext'}';
     for (final codePoint in message.runes) {
