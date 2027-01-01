@@ -127,6 +127,12 @@ void main() {
     test('past clock minutes before a duration', () {
       expect(parseQuickly('MECP/2/R03', '1:30h').duration, isNull);
     });
+    test('past a long run of spaces', () {
+      final stopwatch = Stopwatch()..start();
+      final message = mecp.Message.tryParse('MECP/1/S01 a${' ' * 50000}b')!;
+      expect(stopwatch.elapsed, lessThan(Duration(seconds: 2)));
+      expect(message.freetextTail, 'a b');
+    });
   });
 
   test('decodes a million codes', () {

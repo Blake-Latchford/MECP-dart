@@ -138,7 +138,7 @@ class Message {
 
   /// Null when [message] isn't an MECP message.
   static Message? tryParse(String message) {
-    final envelope = _envelope(_stripLineEnding(message).replaceFirst(_trailingWhitespace, ''));
+    final envelope = _envelope(_trimTrailingWhitespace(_stripLineEnding(message)));
     if (envelope == null) return null;
     final (:digit, :codes, :freetext) = envelope;
     final severity = Severity.values.firstWhere((severity) => severity.digit == digit);
@@ -367,7 +367,7 @@ final _envelopeStart = RegExp('MECP/([0-3])/([A-Z][0-9]{2})');
 final _code = RegExp('[A-Z][0-9]{2}');
 final _lineBreak = RegExp('[\\n\\f\\r\\u0085\\u2028\\u2029]');
 final _whitespaceRun = RegExp('${patterns.whitespacePattern}+');
-final _trailingWhitespace = RegExp('${patterns.whitespacePattern}+\$');
+final _whitespace = _anchor(patterns.whitespacePattern);
 final _boundary = _anchor(patterns.boundaryPattern);
 final _appDesignator = _wrap(patterns.appDesignatorDecodePattern);
 final _gps = _wrap(patterns.gpsDecodePattern);
@@ -597,6 +597,16 @@ String _asciiLower(String text) => String.fromCharCodes(text.codeUnits
     .map((codeUnit) => codeUnit >= 0x41 && codeUnit <= 0x5A ? codeUnit + 32 : codeUnit));
 String _asciiUpper(String text) => String.fromCharCodes(text.codeUnits
     .map((codeUnit) => codeUnit >= 0x61 && codeUnit <= 0x7A ? codeUnit - 32 : codeUnit));
+
+/// A loop, because a `whitespace+$` regex retries from each whitespace character of
+/// a run that doesn't end the text, which takes time quadratic in the run's length.
+String _trimTrailingWhitespace(String text) {
+  var end = text.length;
+  while (end > 0 && _whitespace.hasMatch(text[end - 1])) {
+    end--;
+  }
+  return text.substring(0, end);
+}
 
 String _stripLineEnding(String message) {
   if (message.endsWith('\r\n')) return message.substring(0, message.length - 2);
