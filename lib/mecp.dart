@@ -138,15 +138,36 @@ class Message {
 
   /// Null when [message] isn't an MECP message.
   static Message? tryParse(String message) {
-    final trimmed = _stripLineEnding(message).replaceFirst(_trailingWhitespace, '');
-    final messageMatch = _message.firstMatch(trimmed);
-    if (messageMatch == null) return null;
-    final digit = int.parse(messageMatch[1]!);
+    final envelope = _envelope(_stripLineEnding(message).replaceFirst(_trailingWhitespace, ''));
+    if (envelope == null) return null;
+    final (:digit, :codes, :freetext) = envelope;
     final severity = Severity.values.firstWhere((severity) => severity.digit == digit);
-    final codes = messageMatch[2]!.split(_whitespaceRun);
-    final freetext = messageMatch[3];
     if (freetext == null) return Message(severity: severity, codes: codes);
     return _decodeFreetext(severity, codes, freetext);
+  }
+
+  /// What the upstream pack's message pattern captures, found with a loop: that
+  /// pattern repeats a group for each code, and on a long enough list of codes
+  /// the regex overflows the stack.
+  static ({int digit, List<String> codes, String? freetext})? _envelope(String text) {
+    final start = _envelopeStart.matchAsPrefix(text);
+    if (start == null || _lineBreak.hasMatch(text)) return null;
+    final digit = int.parse(start[1]!);
+    final codes = [start[2]!];
+    var position = start.end;
+    while (position < text.length) {
+      final whitespace = _whitespaceRun.matchAsPrefix(text, position);
+      if (whitespace == null) return null;
+      position = whitespace.end;
+      final code = _code.matchAsPrefix(text, position);
+      if (code == null ||
+          (code.end < text.length && _whitespaceRun.matchAsPrefix(text, code.end) == null)) {
+        return (digit: digit, codes: codes, freetext: text.substring(position));
+      }
+      codes.add(code[0]!);
+      position = code.end;
+    }
+    return (digit: digit, codes: codes, freetext: null);
   }
 
   static Message _decodeFreetext(Severity severity, List<String> codes, String freetext) {
@@ -342,7 +363,9 @@ RegExp _wrap(String pattern) =>
 
 RegExp _anchor(String pattern) => RegExp('^(?:$pattern)\$');
 
-final _message = RegExp(patterns.messagePattern);
+final _envelopeStart = RegExp('MECP/([0-3])/([A-Z][0-9]{2})');
+final _code = RegExp('[A-Z][0-9]{2}');
+final _lineBreak = RegExp('[\\n\\f\\r\\u0085\\u2028\\u2029]');
 final _whitespaceRun = RegExp('${patterns.whitespacePattern}+');
 final _trailingWhitespace = RegExp('${patterns.whitespacePattern}+\$');
 final _boundary = _anchor(patterns.boundaryPattern);
