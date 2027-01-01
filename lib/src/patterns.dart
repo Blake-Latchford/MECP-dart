@@ -12,7 +12,7 @@ const String boundaryPattern =
     "[\\t\\n\\f\\r ,.;:!?'\"()\\[\\]{}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u060c\u061b\u061f\u06d4\u00ab\u00bb\u2013\u2014\u2018-\u201d\u2026\u3001\u3002\u300c-\u300f\u3010\u3011\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f]";
 
 const String appDesignatorDecodePattern = "^([a-z][a-z0-9-]{0,31})";
-const String paxDecodePattern = "0*([1-9][0-9]*)[Pp][Aa][Xx]";
+const String paxDecodePattern = "0*([1-9][0-9]*) ?[Pp][Aa][Xx]";
 const String gpsDecodePattern = "([+-]?[0-9]+\\.[0-9]+), ?([+-]?[0-9]+\\.[0-9]+)";
 const String timestampDecodePattern = "@([01]?[0-9]|2[0-3]):?([0-5][0-9])";
 const String languageDecodePattern = "@([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)";

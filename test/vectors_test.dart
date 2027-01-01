@@ -93,6 +93,21 @@ void main() {
     }
   });
 
+  group('a space before pax', () {
+    test('is part of the person count', () {
+      final message = mecp.Message.tryParse('MECP/1/S01 04 pax left')!;
+      expect(message.pax, 4);
+      expect(message.freetextTail, 'left');
+    });
+    test('keeps the guards on the number', () {
+      expect(mecp.Message.tryParse('MECP/1/S01 1.5 pax')!.pax, isNull);
+      expect(mecp.Message.tryParse('MECP/1/S01 14:30 pax')!.pax, isNull);
+    });
+    test('may not be repeated', () {
+      expect(mecp.Message.tryParse('MECP/1/S01 4  pax')!.pax, isNull);
+    });
+  });
+
   group('clamps a number too large for 32 bits', () {
     const int32Max = 2147483647;
     test('in a person count', () {
